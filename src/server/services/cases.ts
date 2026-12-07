@@ -198,6 +198,39 @@ export async function listMessages(code: string, viewer: SessionUser, afterId = 
   return { messages: rows, status: c.status }
 }
 
+const addEvidenceSchema = z.object({ evidenceIds: z.array(z.number().int()).min(1, 'Pilih minimal satu bukti.').max(30) })
+
+/** Bukti dari brankas yang belum terlampir pada kasus (pilihan untuk "Tambah bukti"). */
+export async function listAttachableEvidence(caseId: number, shipmentId: number) {
+  const db = await getDb()
+  const [rows, attached] = await Promise.all([
+    db.select().from(s.evidence).where(and(eq(s.evidence.shipmentId, shipmentId), eq(s.evidence.ownerType, 'user'), isNull(s.evidence.deletedAt))).orderBy(asc(s.evidence.id)),
+    db.select({ id: s.caseEvidence.evidenceId }).from(s.caseEvidence).where(eq(s.caseEvidence.caseId, caseId)),
+  ])
+  const taken = new Set(attached.map((a) => a.id))
+  return rows.filter((e) => !taken.has(e.id))
+}
+
+/** Pelapor melampirkan bukti susulan dari brankas selama kasus belum selesai. Cerita dan kategori tidak berubah. */
+export async function addCaseEvidence(code: string, user: SessionUser, input: unknown) {
+  const ids = Array.from(new Set(addEvidenceSchema.parse(input).evidenceIds))
+  const c = await loadCase(code)
+  if (c.reporterId !== user.id) throw forbidden('Kasus ini bukan milik Anda.')
+  if (c.status === 'SELESAI') throw conflict('Kasus sudah selesai. Bukti tidak dapat ditambahkan.')
+  const available = await listAttachableEvidence(c.id, c.shipmentId)
+  if (!ids.every((id) => available.some((e) => e.id === id))) throw badRequest('Ada bukti yang tidak valid atau sudah terlampir.')
+
+  const db = await getDb()
+  await db.transaction(async (tx) => {
+    const now = new Date()
+    await tx.insert(s.caseEvidence).values(ids.map((evidenceId) => ({ caseId: c.id, evidenceId }))).onConflictDoNothing()
+    await tx.update(s.evidence).set({ lockedAt: now }).where(and(inArray(s.evidence.id, ids), isNull(s.evidence.lockedAt)))
+    await audit(tx, { caseId: c.id, actor: user, action: 'bukti_ditambahkan', detail: `Pelapor menambahkan ${ids.length} bukti susulan` })
+    await systemMessage(tx, c.id, `Pelapor menambahkan ${ids.length} bukti baru ke kasus.`)
+  })
+  return { ok: true, added: ids.length }
+}
+
 export async function escalateCase(code: string, user: SessionUser) {
   const c = await loadCase(code)
   if (c.reporterId !== user.id) throw forbidden('Kasus ini bukan milik Anda.')

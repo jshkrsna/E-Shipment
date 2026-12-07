@@ -6,7 +6,8 @@ import { CaseChat, type ChatMessage } from '@/components/case-chat'
 import { Icon } from '@/components/icon'
 import { Banner, Card, Chip, Meta, ProgressBar, Stamp, Stepper, TimelineItem } from '@/components/ui'
 import { getCurrentUser } from '@/server/services/auth'
-import { getCaseForViewer } from '@/server/services/cases'
+import { CaseEvidenceAdd } from '@/components/case-evidence-add'
+import { getCaseForViewer, listAttachableEvidence } from '@/server/services/cases'
 import { getDb, schema as s } from '@/server/db/client'
 import { HttpError } from '@/server/http'
 import { categoryLabel, USER_STEP_TEXT, USER_STEPS, userStepIndex } from '@/lib/labels'
@@ -19,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ kode: str
   return { title: `Kasus ${(await params).kode.toUpperCase()}` }
 }
 
-const PUBLIC_ACTIONS = new Set(['kasus_dibuat', 'perbandingan_otomatis', 'status', 'keputusan', 'pengiriman_ulang', 'eskalasi', 'ditutup', 'tautan_bukti'])
+const PUBLIC_ACTIONS = new Set(['kasus_dibuat', 'perbandingan_otomatis', 'status', 'keputusan', 'pengiriman_ulang', 'eskalasi', 'ditutup', 'tautan_bukti', 'bukti_ditambahkan'])
 
 export default async function KasusPage({ params, searchParams }: { params: Promise<{ kode: string }>; searchParams: Promise<{ baru?: string }> }) {
   const { kode } = await params
@@ -44,6 +45,7 @@ export default async function KasusPage({ params, searchParams }: { params: Prom
 
   const step = userStepIndex(c.status)
   const closed = c.status === 'SELESAI'
+  const attachable = closed ? [] : (await listAttachableEvidence(c.id, c.shipmentId)).map((e) => ({ id: e.id, label: e.fileName }))
   const rem = remaining(c.stageDeadline)
   const total = c.stageDeadline.getTime() - c.stageStartedAt.getTime()
   const used = Math.min(100, Math.max(0, ((Date.now() - c.stageStartedAt.getTime()) / total) * 100))
@@ -69,7 +71,7 @@ export default async function KasusPage({ params, searchParams }: { params: Prom
 
   return (
     <Reveal>
-      <WireMemo shape={{ closed: closed ? 1 : 0, banners: (baru ? 1 : 0) + (closed ? 0 : 1), step, known: known.length, checking: checking.length, evidence: b.evidence.length, history: history.length, messages: Math.min(4, messages.length), ...bubbleShape(messages, 'pelapor'), share: b.share ? 1 : 0 }} />
+      <WireMemo shape={{ closed: closed ? 1 : 0, banners: (baru ? 1 : 0) + (closed ? 0 : 1), step, known: known.length, checking: checking.length, evidence: b.evidence.length, addable: attachable.length, history: history.length, messages: Math.min(4, messages.length), ...bubbleShape(messages, 'pelapor'), share: b.share ? 1 : 0 }} />
       <div className="wx flex flex-col gap-8 pt-6 pb-16 lg:pt-10">
         <header className="flex flex-col gap-3">
           <Link href="/kasus" className="-ml-1 inline-flex min-h-9 items-center gap-1.5 self-start text-[14px] font-medium text-mut transition-colors hover:text-navy"><Icon name="back" size={17} />Kasus saya</Link>
@@ -142,6 +144,7 @@ export default async function KasusPage({ params, searchParams }: { params: Prom
                   </li>
                 ))}
               </ul>
+              {!closed && <CaseEvidenceAdd code={c.code} awb={b.shipment.awb} available={attachable} />}
               <Stamp>{b.evidence.some((e) => e.mediaType === 'link') ? 'Berkas memiliki cap integritas dan tidak dapat diubah. Tautan eksternal dicatat apa adanya.' : 'Semua bukti memiliki cap integritas dan tidak dapat diubah.'}</Stamp>
             </section>
 
@@ -152,7 +155,7 @@ export default async function KasusPage({ params, searchParams }: { params: Prom
                   <TimelineItem key={a.id} tone={a.action === 'ditutup' ? 'ok' : a.action === 'eskalasi' ? 'er' : a.action === 'kasus_dibuat' ? 'ok' : 'nb'} icon={a.action === 'eskalasi' ? 'alert' : a.action === 'kasus_dibuat' || a.action === 'ditutup' ? 'check' : 'clock'} last={i === history.length - 1}>
                     <div className="flex flex-col gap-0.5">
                       <span className="font-medium">{a.detail}</span>
-                      <span className="num text-[13px] text-mut">{fmtDateTime(a.createdAt)}, {a.actorId ? 'Admin ekspedisi' : a.actorLabel}</span>
+                      <span className="num text-[13px] text-mut">{fmtDateTime(a.createdAt)}, {a.actorId === user.id ? 'Anda' : a.actorId ? 'Admin ekspedisi' : a.actorLabel}</span>
                     </div>
                   </TimelineItem>
                 ))}

@@ -409,6 +409,7 @@ export function CaseWire() {
   const known = pick(s, 'known', 4, 6)
   const checking = pick(s, 'checking', closed ? 0 : 3, 6)
   const evidence = pick(s, 'evidence', 3, 10)
+  const addable = pick(s, 'addable', 0, 10)
   const history = pick(s, 'history', 3, 10)
   const messages = pick(s, 'messages', 2, 4)
   return (
@@ -469,6 +470,13 @@ export function CaseWire() {
                 </div>
               ))}
             </div>
+            {!closed && (
+              <WBox i={12} dashed className="flex flex-col gap-3 p-4">
+                <div className="flex flex-col gap-1"><L i={12} w="110px" /><WPara i={12} lines={[2, 1]} lh={19.5} last="60%" /></div>
+                {Array.from({ length: addable }, (_, k) => <WBox key={k} i={13 + k} r={6} className="h-12" />)}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">{addable > 0 && <WBtn i={13} sm w={150} />}<L i={13} w="170px" h={22.4} /></div>
+              </WBox>
+            )}
             <L i={12} w="320px" h={19.5} className="max-w-full" />
           </section>
 

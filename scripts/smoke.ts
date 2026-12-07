@@ -1,10 +1,10 @@
 /**
  * Uji end-to-end lewat API terhadap server yang sedang berjalan.
- *   BASE_URL=http://localhost:3000 npm run smoke
+ *   BASE_URL=http://localhost:3001 npm run smoke
  * Membuat akun baru, mengklaim JT110461625100, mengunggah bukti, melapor,
  * lalu admin menerima, memvalidasi, membalas, dan menutup laporan.
  */
-const BASE = process.env.BASE_URL || 'http://localhost:3000'
+const BASE = process.env.BASE_URL || 'http://localhost:3001'
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@eshipmennt.test'
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin12345'
 const AWB = 'JT110461625100'
@@ -89,6 +89,18 @@ async function main() {
   check('HTML cerita disanitasi', r.status === 200 && !r.data.case.storyHtml.includes('<script') && r.data.case.storyHtml.includes('<strong>'), r.data.case?.storyHtml)
   r = await call(user, 'DELETE', `/api/evidence/${ev1}`)
   check('Berkas terkunci tidak bisa dihapus', r.status === 409, r.data)
+
+  const ev3 = await upload(user, 'unboxing-3.png')
+  r = await call(user, 'POST', `/api/cases/${code}/evidence`, { evidenceIds: [ev1] })
+  check('Bukti yang sudah terlampir ditolak', r.status === 400, r.data)
+  r = await call({}, 'POST', `/api/cases/${code}/evidence`, { evidenceIds: [ev3] })
+  check('Tambah bukti tanpa login ditolak', r.status === 401, r.data)
+  r = await call(user, 'POST', `/api/cases/${code}/evidence`, { evidenceIds: [ev3] })
+  check('Tambah bukti susulan ke kasus', r.status === 200 && r.data.added === 1, r.data)
+  r = await call(user, 'GET', `/api/cases/${code}`)
+  check('Bukti susulan muncul di kasus', r.data.evidence.some((e: { id: number }) => e.id === ev3), r.data.evidence)
+  r = await call(user, 'DELETE', `/api/evidence/${ev3}`)
+  check('Bukti susulan terkunci', r.status === 409, r.data)
 
   r = await call(user, 'GET', '/api/admin/cases')
   check('Pengguna ditolak di API admin', r.status === 403)

@@ -10,7 +10,7 @@ Butuh Node.js 20 atau lebih baru. Tidak perlu memasang PostgreSQL.
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000
+npm run dev          # http://localhost:3001
 ```
 
 Saat pertama dijalankan, database lokal (PGlite, di `.data/pglite`) dibuat, dimigrasi, dan diisi data contoh secara otomatis.
