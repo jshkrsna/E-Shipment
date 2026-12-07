@@ -12,6 +12,35 @@ import * as schema from '../src/server/db/schema'
 import type { DB } from '../src/server/db/client'
 import { SHOWCASE_ACCOUNTS, SHOWCASE_AWB, SHOWCASE_PASSWORD, resetShowcase } from '../src/server/db/showcase'
 import { BULK_KIND_LABEL, type BulkKind, type BulkPackage } from '../src/server/db/showcase-packages'
+import { attachShowcasePhotos } from '../src/server/db/showcase-photos'
+
+/** Simpan berkas ke Supabase (bila dikonfigurasi) dan ke .data/uploads, agar tampil di produksi maupun server lokal. */
+async function putFile(key: string, data: Buffer, mime: string) {
+  const url = process.env.SUPABASE_URL
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (url && secret) {
+    const { StorageClient } = await import('@supabase/storage-js')
+    const headers: Record<string, string> = secret.startsWith('sb_') ? { apikey: secret } : { apikey: secret, Authorization: `Bearer ${secret}` }
+    const bucket = new StorageClient(`${url.replace(/\/$/, '')}/storage/v1`, headers).from(process.env.SUPABASE_BUCKET || 'evidence')
+    const { error } = await bucket.upload(key, data, { contentType: mime, upsert: true })
+    if (error) throw new Error(`Gagal mengunggah ${key} ke Supabase: ${error.message}`)
+  }
+  // Salinan lokal selalu dibuat: server lokal dengan STORAGE_DRIVER=local membaca dari sini
+  // walau database-nya sama dengan produksi.
+  const p = path.join(process.cwd(), '.data', 'uploads', key)
+  await fsp.mkdir(path.dirname(p), { recursive: true })
+  await fsp.writeFile(p, data)
+}
+
+const readAsset = (name: string) => fsp.readFile(path.join(process.cwd(), 'scripts', 'assets', 'showcase', name))
+
+/** Foto bukti contoh untuk laporan barang tertukar. Untuk fotonya saja: npm run db:showcase:photos. */
+async function attachPhotos(db: DB) {
+  const r = await attachShowcasePhotos(db, readAsset, putFile)
+  console.log('\nFoto bukti contoh (laporan barang tertukar):')
+  for (const d of r.done) console.log(`  ${d.code.padEnd(8)} ${d.fileName.padEnd(26)} ${d.state}`)
+  for (const x of r.skipped) console.log(`  dilewati: ${x}`)
+}
 
 async function removeFiles(keys: string[]) {
   if (!keys.length) return
@@ -115,6 +144,10 @@ async function main() {
   }
 
   try {
+    if (process.argv.includes('--photos-only')) {
+      await attachPhotos(db)
+      return
+    }
     const r = await resetShowcase(db)
     await removeFiles(r.removedKeys)
     const codeOf: Record<string, string | undefined> = r.codes
@@ -126,6 +159,7 @@ async function main() {
     for (const p of r.bulk) tally.set(BULK_KIND_LABEL[p.kind], (tally.get(BULK_KIND_LABEL[p.kind]) ?? 0) + 1)
     console.log(`\n${r.bulk.length} paket peraga (${r.bulk.filter((p) => p.owned).length} milik demo.pelapor, ${r.bulk.filter((p) => !p.owned).length} tanpa pemilik):`)
     for (const [k, v] of tally) console.log(`  ${String(v).padStart(3)}  ${k}`)
+    await attachPhotos(db)
     console.log(`\nDaftar lengkap resi: ${path.relative(process.cwd(), await writeDoc(codeOf, r.bulk))}`)
   } finally {
     await close()

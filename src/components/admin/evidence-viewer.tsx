@@ -21,14 +21,38 @@ export type ViewerItem = {
 }
 
 const fileSrc = (id: number) => `/api/evidence/${id}/file`
-const isMedia = (e: ViewerItem) => e.hasFile && (e.mediaType === 'image' || e.mediaType === 'video')
+/** Foto/video pelapor selalu mendapat ubin pratinjau, juga bila berkasnya tidak tersimpan. */
+const isMedia = (e: ViewerItem) => e.ownerType === 'user' && (e.mediaType === 'image' || e.mediaType === 'video')
+const noun = (e: ViewerItem) => (e.mediaType === 'video' ? 'video' : 'foto')
 const courierLabel = (e: ViewerItem) => (e.kind === 'handover' ? 'Bukti serah terima OTP' : e.kind === 'hub_scan' ? e.fileName : 'Bukti pengambilan')
+
+/** Grafis pengganti: bingkai foto putus-putus yang dicoret, untuk berkas yang tidak bisa ditampilkan. */
+function MissingArt({ video, className }: { video: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 120 96" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <rect x="10" y="10" width="100" height="76" rx="8" strokeDasharray="5 6" />
+      {video ? (
+        <path d="M51 34l24 14-24 14z" />
+      ) : (
+        <>
+          <circle cx="42" cy="36" r="7" />
+          <path d="M22 74l24-24 14 14 12-12 26 22" />
+        </>
+      )}
+      <path d="M16 90L104 6" strokeWidth="3" />
+    </svg>
+  )
+}
 
 /** Lampiran kasus untuk admin: foto & video pelapor dapat dipratinjau langsung, tautan dibuka di tab baru. */
 export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
   const media = items.filter(isMedia)
   const rest = items.filter((e) => !isMedia(e))
   const [open, setOpen] = useState<number | null>(null)
+  // Berkas yang tercatat tetapi gagal dimuat (mis. hilang dari storage) diperlakukan sama dengan yang kosong.
+  const [broken, setBroken] = useState<ReadonlySet<number>>(new Set())
+  const markBroken = useCallback((id: number) => setBroken((b) => (b.has(id) ? b : new Set(b).add(id))), [])
+  const missing = (e: ViewerItem) => !e.hasFile || broken.has(e.id)
   const cur = open === null ? null : media[open]
   const go = useCallback((d: number) => setOpen((i) => (i === null ? i : (i + d + media.length) % media.length)), [media.length])
 
@@ -61,11 +85,17 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
                   type="button"
                   onClick={() => setOpen(i)}
                   className="group relative block aspect-square w-full overflow-hidden rounded-r border border-line bg-nu-bg focus-visible:outline-2 focus-visible:outline-navy"
-                  aria-label={`Pratinjau ${e.mediaType === 'video' ? 'video' : 'foto'} ${e.fileName}`}
+                  aria-label={missing(e) ? `${e.fileName}: ${noun(e)} tidak bisa ditampilkan` : `Pratinjau ${noun(e)} ${e.fileName}`}
                 >
-                  {e.mediaType === 'video' ? (
+                  {missing(e) ? (
+                    <span className="flex size-full flex-col items-center justify-center gap-1 border border-dashed border-line-d bg-white/60 px-1.5 text-center text-mut">
+                      <MissingArt video={e.mediaType === 'video'} className="w-10" />
+                      <span className="w-full truncate text-[11px] leading-tight">{e.fileName}</span>
+                      <span className="text-[11px] leading-tight font-medium text-er">Tidak tersedia</span>
+                    </span>
+                  ) : e.mediaType === 'video' ? (
                     <>
-                      <video src={`${fileSrc(e.id)}#t=0.1`} preload="metadata" muted playsInline className="size-full bg-black object-cover" />
+                      <video src={`${fileSrc(e.id)}#t=0.1`} preload="metadata" muted playsInline onError={() => markBroken(e.id)} className="size-full bg-black object-cover" />
                       <span className="absolute inset-0 grid place-items-center">
                         <span className="grid size-10 place-items-center rounded-full bg-white/90 text-navy"><Icon name="play" size={18} /></span>
                       </span>
@@ -73,7 +103,7 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
                     </>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={fileSrc(e.id)} alt={e.fileName} loading="lazy" className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
+                    <img src={fileSrc(e.id)} alt={e.fileName} loading="lazy" onError={() => markBroken(e.id)} className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
                   )}
                 </button>
               </li>
@@ -96,7 +126,7 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
               ) : e.hasFile ? (
                 <a className="lnk truncate" href={fileSrc(e.id)} target="_blank" rel="noreferrer">{e.fileName}</a>
               ) : (
-                <span className="truncate">{e.ownerType === 'courier' ? courierLabel(e) : `${e.fileName} · berkas tidak tersedia`}</span>
+                <span className="truncate">{e.ownerType === 'courier' ? courierLabel(e) : e.fileName}</span>
               )}
               <Chip tone={e.ownerType === 'courier' ? 'nb' : 'nu'}>{e.ownerType === 'courier' ? 'Dicatat kurir' : 'Oleh pelapor'}</Chip>
             </li>
@@ -110,19 +140,32 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">{cur.fileName}</p>
               <p className="text-[13px] text-[#9FB3D6]">
-                {[`${open + 1} / ${media.length}`, cur.mediaType === 'video' ? 'Video' : 'Foto', cur.durationSec ? duration(cur.durationSec) : '', fileSize(cur.size), `diunggah ${fmtDateTime(cur.createdAt)}`].filter(Boolean).join(' · ')}
+                {[`${open + 1} / ${media.length}`, cur.mediaType === 'video' ? 'Video' : 'Foto', cur.durationSec ? duration(cur.durationSec) : '', missing(cur) ? 'tidak tersedia' : fileSize(cur.size), `diunggah ${fmtDateTime(cur.createdAt)}`].filter(Boolean).join(' · ')}
               </p>
             </div>
-            <a href={fileSrc(cur.id)} target="_blank" rel="noreferrer" className="grid size-11 place-items-center rounded-r hover:bg-white/10" aria-label="Buka berkas asli di tab baru" title="Buka berkas asli"><Icon name="external" size={20} /></a>
-            <a href={fileSrc(cur.id)} download={cur.fileName} className="grid size-11 place-items-center rounded-r hover:bg-white/10" aria-label="Unduh berkas" title="Unduh"><Icon name="download" size={20} /></a>
+            {!missing(cur) && (
+              <>
+                <a href={fileSrc(cur.id)} target="_blank" rel="noreferrer" className="grid size-11 place-items-center rounded-r hover:bg-white/10" aria-label="Buka berkas asli di tab baru" title="Buka berkas asli"><Icon name="external" size={20} /></a>
+                <a href={fileSrc(cur.id)} download={cur.fileName} className="grid size-11 place-items-center rounded-r hover:bg-white/10" aria-label="Unduh berkas" title="Unduh"><Icon name="download" size={20} /></a>
+              </>
+            )}
             <button type="button" onClick={() => setOpen(null)} className="grid size-11 place-items-center rounded-r hover:bg-white/10" aria-label="Tutup pratinjau" autoFocus><Icon name="x" size={22} /></button>
           </div>
           <div className="relative flex min-h-0 flex-1 items-center justify-center p-2 md:p-8">
-            {cur.mediaType === 'video' ? (
-              <video key={cur.id} src={fileSrc(cur.id)} controls autoPlay playsInline className="max-h-full max-w-full rounded-r bg-black" />
+            {missing(cur) ? (
+              <div key={cur.id} role="img" aria-label={`${cur.fileName}: ${noun(cur)} tidak bisa ditampilkan dan perlu diunggah ulang oleh pelapor`} className="flex max-w-md flex-col items-center gap-4 px-14 text-center text-white">
+                <MissingArt video={cur.mediaType === 'video'} className="w-36 text-[#9FB3D6] md:w-44" />
+                <p className="text-[19px] font-semibold">{cur.mediaType === 'video' ? 'Video' : 'Foto'} ini tidak bisa ditampilkan</p>
+                <p className="text-[15px] leading-relaxed text-[#C9D6EC]">
+                  Nama berkas tercatat pada laporan, tetapi isinya tidak tersimpan. Konfirmasikan kepada pelapor bahwa {noun(cur)} ini harus diunggah ulang.
+                </p>
+                <p className="text-[13px] text-[#9FB3D6]">Gunakan balasan “Minta foto tambahan” di percakapan dengan pelapor.</p>
+              </div>
+            ) : cur.mediaType === 'video' ? (
+              <video key={cur.id} src={fileSrc(cur.id)} controls autoPlay playsInline onError={() => markBroken(cur.id)} className="max-h-full max-w-full rounded-r bg-black" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={cur.id} src={fileSrc(cur.id)} alt={cur.fileName} className="max-h-full max-w-full rounded-r object-contain" />
+              <img key={cur.id} src={fileSrc(cur.id)} alt={cur.fileName} onError={() => markBroken(cur.id)} className="max-h-full max-w-full rounded-r object-contain" />
             )}
             {media.length > 1 && (
               <>
@@ -135,7 +178,9 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
             <div className="flex justify-center gap-2 overflow-x-auto px-4 pb-2">
               {media.map((m, i) => (
                 <button key={m.id} type="button" onClick={() => setOpen(i)} aria-label={`Lihat ${m.fileName}`} aria-current={i === open} className={cx('size-14 shrink-0 overflow-hidden rounded-r border-2', i === open ? 'border-white' : 'border-transparent opacity-60 hover:opacity-100')}>
-                  {m.mediaType === 'video' ? (
+                  {missing(m) ? (
+                    <span className="grid size-full place-items-center bg-[#1C2A44] text-[#9FB3D6]"><MissingArt video={m.mediaType === 'video'} className="w-8" /></span>
+                  ) : m.mediaType === 'video' ? (
                     <span className="grid size-full place-items-center bg-[#1C2A44] text-white"><Icon name="play" size={18} /></span>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -145,7 +190,7 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
               ))}
             </div>
           )}
-          {cur.sha256 && <p className="truncate px-4 pb-4 text-center font-mono text-[11px] text-[#9FB3D6]">SHA-256 {cur.sha256}</p>}
+          {cur.sha256 && !missing(cur) && <p className="truncate px-4 pb-4 text-center font-mono text-[11px] text-[#9FB3D6]">SHA-256 {cur.sha256}</p>}
         </div>
       )}
     </div>

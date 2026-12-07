@@ -49,7 +49,8 @@ export default async function AdminCasePage({ params, searchParams }: { params: 
     url: e.mediaType === 'link' ? e.url : null, provider: e.mediaType === 'link' ? linkProviderFromMeta(e.meta) : null,
     size: e.size, durationSec: e.durationSec, sha256: e.sha256, createdAt: e.createdAt.toISOString(),
   }))
-  const mediaCount = viewerItems.filter((e) => e.hasFile && (e.mediaType === 'image' || e.mediaType === 'video')).length
+  // Sama dengan isMedia di EvidenceViewer: foto/video pelapor selalu tampil sebagai ubin, juga bila berkasnya kosong.
+  const mediaCount = viewerItems.filter((e) => e.ownerType === 'user' && (e.mediaType === 'image' || e.mediaType === 'video')).length
   const messages: ChatMessage[] = d.messages.map((m) => ({ id: m.id, senderRole: m.senderRole, kind: m.kind, body: m.body, createdAt: m.createdAt.toISOString() }))
   const base = `/admin/laporan/${c.code}`
 
