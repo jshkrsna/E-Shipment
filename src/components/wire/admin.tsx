@@ -180,6 +180,7 @@ function CaseTabs({ tab, code }: { tab: CaseTab; code: string }) {
   const baru = pick(base, 'baru', 0, 1)
   const evidence = pick(base, 'evidence', 3, 10)
   const media = pick(base, 'media', 0, 10)
+  const links = pick(base, 'links', 0, 10)
   return (
     <>
       {tab === 'laporan' && (
@@ -199,6 +200,18 @@ function CaseTabs({ tab, code }: { tab: CaseTab; code: string }) {
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 xl:grid-cols-5">
                     {Array.from({ length: media }, (_, k) => <WBox key={k} i={6 + k} r={6} className="aspect-square w-full" />)}
                   </div>
+                </div>
+              )}
+              {links > 0 && (
+                <div className="mb-1 flex flex-col gap-1">
+                  <L i={6} w="250px" h={19.5} className="max-w-full" />
+                  {Array.from({ length: links }, (_, k) => (
+                    <div key={k} className="relative flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                      {k > 0 && <Hair i={6 + k} top />}
+                      <div className="flex min-w-0 grow flex-col gap-1.5"><L i={6 + k} w="46%" /><L i={7 + k} w="78%" /><L i={7 + k} w="150px" /></div>
+                      <div className="flex shrink-0 gap-2"><WPill i={7 + k} w={132} /><WPill i={8 + k} w={84} /></div>
+                    </div>
+                  ))}
                 </div>
               )}
               {Array.from({ length: evidence }, (_, k) => (

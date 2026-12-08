@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { duration, fileSize, fmtDateTime } from '@/lib/format'
 import { Icon } from '../icon'
-import { Chip, cx } from '../ui'
+import { Button, Chip, btnClass, cx } from '../ui'
 
 export type ViewerItem = {
   id: number
@@ -23,6 +23,8 @@ export type ViewerItem = {
 const fileSrc = (id: number) => `/api/evidence/${id}/file`
 /** Foto/video pelapor selalu mendapat ubin pratinjau, juga bila berkasnya tidak tersimpan. */
 const isMedia = (e: ViewerItem) => e.ownerType === 'user' && (e.mediaType === 'image' || e.mediaType === 'video')
+/** Tautan eksternal pelapor (Google Drive, OneDrive, dll.): tampil di bagian sendiri dengan alamat lengkapnya. */
+const isLink = (e: ViewerItem) => e.mediaType === 'link' && !!e.url
 const noun = (e: ViewerItem) => (e.mediaType === 'video' ? 'video' : 'foto')
 const courierLabel = (e: ViewerItem) => (e.kind === 'handover' ? 'Bukti serah terima OTP' : e.kind === 'hub_scan' ? e.fileName : 'Bukti pengambilan')
 
@@ -47,8 +49,19 @@ function MissingArt({ video, className }: { video: boolean; className?: string }
 /** Lampiran kasus untuk admin: foto & video pelapor dapat dipratinjau langsung, tautan dibuka di tab baru. */
 export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
   const media = items.filter(isMedia)
-  const rest = items.filter((e) => !isMedia(e))
+  const links = items.filter(isLink)
+  const rest = items.filter((e) => !isMedia(e) && !isLink(e))
   const [open, setOpen] = useState<number | null>(null)
+  const [copied, setCopied] = useState<number | null>(null)
+  const copy = async (e: ViewerItem) => {
+    try {
+      await navigator.clipboard.writeText(e.url!)
+      setCopied(e.id)
+      setTimeout(() => setCopied((c) => (c === e.id ? null : c)), 2000)
+    } catch {
+      window.prompt('Salin tautan ini:', e.url!)
+    }
+  }
   // Berkas yang tercatat tetapi gagal dimuat (mis. hilang dari storage) diperlakukan sama dengan yang kosong.
   const [broken, setBroken] = useState<ReadonlySet<number>>(new Set())
   const markBroken = useCallback((id: number) => setBroken((b) => (b.has(id) ? b : new Set(b).add(id))), [])
@@ -112,18 +125,41 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
         </div>
       )}
 
+      {links.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] font-medium text-nu">Tautan dari pelapor · dibuka di tab baru</span>
+          <ul className="divide-y divide-line">
+            {links.map((e) => (
+              <li key={e.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <p className="flex min-w-0 items-center gap-1.5 text-[14px]">
+                    <Icon name="link" size={16} className="shrink-0 text-navy" />
+                    <span className="truncate font-medium">{e.fileName}</span>
+                    <span className="shrink-0 text-mut">· {e.provider || 'Tautan'}</span>
+                  </p>
+                  <a className="lnk text-[13px] break-all" href={e.url!} target="_blank" rel="noopener noreferrer nofollow">{e.url}</a>
+                  <span className="text-[13px] text-mut">Ditambahkan {fmtDateTime(e.createdAt)}</span>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <a className={btnClass('secondary', undefined, 'sm')} href={e.url!} target="_blank" rel="noopener noreferrer nofollow">
+                    <Icon name="external" size={17} />Buka tautan
+                  </a>
+                  <Button variant="secondary" size="sm" icon={copied === e.id ? 'check' : 'link'} onClick={() => copy(e)}>
+                    {copied === e.id ? 'Tersalin' : 'Salin'}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[13px] text-mut">Tautan eksternal dicatat apa adanya, tanpa cap integritas. Isinya dapat berubah di luar sistem ini.</p>
+        </div>
+      )}
+
       {rest.length > 0 && (
         <ul className="flex flex-col gap-2 text-[14px]">
           {rest.map((e) => (
             <li key={e.id} className="flex items-center justify-between gap-2">
-              {e.mediaType === 'link' && e.url ? (
-                <a className="lnk flex min-w-0 items-center gap-1.5" href={e.url} target="_blank" rel="noopener noreferrer nofollow" title={e.url}>
-                  <Icon name="link" size={16} className="shrink-0" />
-                  <span className="truncate">{e.fileName}</span>
-                  <span className="shrink-0 text-mut">· {e.provider || 'Tautan'}</span>
-                  <Icon name="external" size={14} className="shrink-0" />
-                </a>
-              ) : e.hasFile ? (
+              {e.hasFile ? (
                 <a className="lnk truncate" href={fileSrc(e.id)} target="_blank" rel="noreferrer">{e.fileName}</a>
               ) : (
                 <span className="truncate">{e.ownerType === 'courier' ? courierLabel(e) : e.fileName}</span>

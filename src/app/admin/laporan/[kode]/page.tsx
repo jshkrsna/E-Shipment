@@ -51,6 +51,8 @@ export default async function AdminCasePage({ params, searchParams }: { params: 
   }))
   // Sama dengan isMedia di EvidenceViewer: foto/video pelapor selalu tampil sebagai ubin, juga bila berkasnya kosong.
   const mediaCount = viewerItems.filter((e) => e.ownerType === 'user' && (e.mediaType === 'image' || e.mediaType === 'video')).length
+  // Sama dengan isLink di EvidenceViewer: tautan pelapor punya bagian sendiri.
+  const linkCount = viewerItems.filter((e) => e.mediaType === 'link' && e.url).length
   const messages: ChatMessage[] = d.messages.map((m) => ({ id: m.id, senderRole: m.senderRole, kind: m.kind, body: m.body, createdAt: m.createdAt.toISOString() }))
   const base = `/admin/laporan/${c.code}`
 
@@ -62,7 +64,7 @@ export default async function AdminCasePage({ params, searchParams }: { params: 
 
   return (
     <Reveal>
-      <WireMemo scope={`/admin/laporan/${c.code}`} shape={{ baru: c.status === 'BARU' ? 1 : 0, evidence: d.evidence.length - mediaCount, media: mediaCount, messages: Math.min(4, messages.length), ...bubbleShape(messages, 'admin') }} />
+      <WireMemo scope={`/admin/laporan/${c.code}`} shape={{ baru: c.status === 'BARU' ? 1 : 0, evidence: d.evidence.length - mediaCount - linkCount, media: mediaCount, links: linkCount, messages: Math.min(4, messages.length), ...bubbleShape(messages, 'admin') }} />
       <WireMemo shape={{ events: d.events.length, bad: d.events.findIndex((e) => e.isFirstMismatch), gap: d.events.findIndex((e) => e.kind === 'no_scan'), hubs: scanned.length, notes: d.notes.length, audit: d.audit.length }} />
       <div className="flex flex-col xl:h-full xl:flex-row">
         <div className="flex min-w-0 flex-1 flex-col gap-5 p-4 md:p-6 lg:p-8">
