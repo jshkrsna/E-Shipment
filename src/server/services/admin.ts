@@ -8,7 +8,7 @@ import { adminStatus, STATUS_DETAIL, type CaseStatus } from '@/lib/labels'
 import { fmtDateTime, maskName } from '@/lib/format'
 import type { SessionUser } from './auth'
 import { audit, systemMessage } from './audit'
-import { getCaseBundle } from './cases'
+import { getCaseBundle, listAttachableEvidence } from './cases'
 
 const STAGE_HOURS = 72
 
@@ -46,7 +46,7 @@ export async function getAdminCase(code: string) {
   const c = await loadCase(code)
   const bundle = await getCaseBundle(c.id)
   const db = await getDb()
-  const [checks, events, notes, rules, admins] = await Promise.all([
+  const [checks, events, notes, rules, admins, vaultOnly] = await Promise.all([
     db.select().from(s.identityChecks).where(eq(s.identityChecks.shipmentId, c.shipmentId)).orderBy(asc(s.identityChecks.seq)),
     db.select().from(s.shipmentEvents).where(eq(s.shipmentEvents.shipmentId, c.shipmentId)).orderBy(desc(s.shipmentEvents.occurredAt), desc(s.shipmentEvents.id)),
     db
@@ -57,9 +57,12 @@ export async function getAdminCase(code: string) {
       .orderBy(desc(s.internalNotes.createdAt)),
     db.select().from(s.chargeRules).where(eq(s.chargeRules.active, true)).orderBy(asc(s.chargeRules.id)),
     db.select({ id: s.users.id, name: s.users.name }).from(s.users).where(eq(s.users.role, 'ADMIN')).orderBy(asc(s.users.id)),
+    // Bukti di brankas pelapor yang belum dilampirkan ke kasus (mis. tautan Google Drive susulan): admin tetap perlu melihatnya.
+    listAttachableEvidence(c.id, c.shipmentId),
   ])
   return {
     ...bundle,
+    vaultOnly,
     checks,
     events,
     notes: notes.map((r) => ({ ...r.n, author: r.author ?? 'Sistem' })),

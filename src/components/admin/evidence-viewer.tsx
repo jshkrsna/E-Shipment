@@ -12,6 +12,8 @@ export type ViewerItem = {
   ownerType: 'courier' | 'user'
   kind: string
   hasFile: boolean
+  /** Ada di brankas pelapor tetapi belum dilampirkan ke kasus (belum terkunci, masih bisa dihapus pelapor). */
+  pending?: boolean
   url: string | null
   provider: string | null
   size: number | null
@@ -118,6 +120,7 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={fileSrc(e.id)} alt={e.fileName} loading="lazy" onError={() => markBroken(e.id)} className="size-full object-cover transition-transform group-hover:scale-[1.03]" />
                   )}
+                  {e.pending && <span className="absolute top-1.5 left-1.5 rounded-full bg-wn-bg px-1.5 text-[11px] leading-5 font-semibold text-wn">Belum dilampirkan</span>}
                 </button>
               </li>
             ))}
@@ -136,6 +139,7 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
                     <Icon name="link" size={16} className="shrink-0 text-navy" />
                     <span className="truncate font-medium">{e.fileName}</span>
                     <span className="shrink-0 text-mut">· {e.provider || 'Tautan'}</span>
+                    {e.pending && <Chip tone="wn" className="shrink-0">Belum dilampirkan</Chip>}
                   </p>
                   <a className="lnk text-[13px] break-all" href={e.url!} target="_blank" rel="noopener noreferrer nofollow">{e.url}</a>
                   <span className="text-[13px] text-mut">Ditambahkan {fmtDateTime(e.createdAt)}</span>
@@ -155,6 +159,10 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
         </div>
       )}
 
+      {items.some((e) => e.pending) && (
+        <p className="text-[13px] text-mut">Bertanda “Belum dilampirkan”: ada di brankas pelapor tetapi belum dilampirkan ke kasus, sehingga belum terkunci dan masih dapat dihapus pelapor.</p>
+      )}
+
       {rest.length > 0 && (
         <ul className="flex flex-col gap-2 text-[14px]">
           {rest.map((e) => (
@@ -164,7 +172,7 @@ export function EvidenceViewer({ items }: { items: ViewerItem[] }) {
               ) : (
                 <span className="truncate">{e.ownerType === 'courier' ? courierLabel(e) : e.fileName}</span>
               )}
-              <Chip tone={e.ownerType === 'courier' ? 'nb' : 'nu'}>{e.ownerType === 'courier' ? 'Dicatat kurir' : 'Oleh pelapor'}</Chip>
+              <Chip tone={e.pending ? 'wn' : e.ownerType === 'courier' ? 'nb' : 'nu'}>{e.pending ? 'Belum dilampirkan' : e.ownerType === 'courier' ? 'Dicatat kurir' : 'Oleh pelapor'}</Chip>
             </li>
           ))}
         </ul>

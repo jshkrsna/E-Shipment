@@ -43,9 +43,12 @@ export default async function AdminCasePage({ params, searchParams }: { params: 
   const st = adminStatus(c.status)
   const closed = c.status === 'SELESAI'
   const rem = remaining(c.stageDeadline)
-  const userFiles = d.evidence.filter((e) => e.ownerType === 'user')
-  const viewerItems: ViewerItem[] = d.evidence.map((e) => ({
-    id: e.id, fileName: e.fileName, mediaType: e.mediaType, ownerType: e.ownerType, kind: e.kind, hasFile: !!e.storageKey,
+  // Lampiran kasus, disusul isi brankas pelapor yang belum dilampirkan (ditandai `pending`).
+  const attachedIds = new Set(d.evidence.map((e) => e.id))
+  const allEvidence = [...d.evidence, ...d.vaultOnly]
+  const userFiles = allEvidence.filter((e) => e.ownerType === 'user')
+  const viewerItems: ViewerItem[] = allEvidence.map((e) => ({
+    id: e.id, fileName: e.fileName, mediaType: e.mediaType, ownerType: e.ownerType, kind: e.kind, hasFile: !!e.storageKey, pending: !attachedIds.has(e.id),
     url: e.mediaType === 'link' ? e.url : null, provider: e.mediaType === 'link' ? linkProviderFromMeta(e.meta) : null,
     size: e.size, durationSec: e.durationSec, sha256: e.sha256, createdAt: e.createdAt.toISOString(),
   }))
@@ -64,7 +67,7 @@ export default async function AdminCasePage({ params, searchParams }: { params: 
 
   return (
     <Reveal>
-      <WireMemo scope={`/admin/laporan/${c.code}`} shape={{ baru: c.status === 'BARU' ? 1 : 0, evidence: d.evidence.length - mediaCount - linkCount, media: mediaCount, links: linkCount, messages: Math.min(4, messages.length), ...bubbleShape(messages, 'admin') }} />
+      <WireMemo scope={`/admin/laporan/${c.code}`} shape={{ baru: c.status === 'BARU' ? 1 : 0, evidence: viewerItems.length - mediaCount - linkCount, media: mediaCount, links: linkCount, messages: Math.min(4, messages.length), ...bubbleShape(messages, 'admin') }} />
       <WireMemo shape={{ events: d.events.length, bad: d.events.findIndex((e) => e.isFirstMismatch), gap: d.events.findIndex((e) => e.kind === 'no_scan'), hubs: scanned.length, notes: d.notes.length, audit: d.audit.length }} />
       <div className="flex flex-col xl:h-full xl:flex-row">
         <div className="flex min-w-0 flex-1 flex-col gap-5 p-4 md:p-6 lg:p-8">
@@ -106,7 +109,7 @@ export default async function AdminCasePage({ params, searchParams }: { params: 
                 <div className="prose-story border-l-2 border-line-d pl-4 text-[15px] leading-relaxed" dangerouslySetInnerHTML={{ __html: c.storyHtml }} />
                 <Meta
                   items={[
-                    `${d.evidence.length} berkas lampiran`,
+                    `${d.evidence.length} berkas lampiran${d.vaultOnly.length ? `, ${d.vaultOnly.length} lagi di brankas` : ''}`,
                     `Pelapor ${d.reporter.masked}`,
                     `Masuk ${fmtRelativeDay(c.createdAt).toLowerCase()}`,
                     `Kontak lewat ${c.contactChannel === 'whatsapp' ? 'WhatsApp' : 'email'}`,
